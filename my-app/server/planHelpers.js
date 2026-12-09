@@ -1,3 +1,5 @@
+import mongoose from "mongoose";
+
 const EMPTY_SEMESTERS = [
   { id: "freshman-fall", academicYear: "Freshman", term: "Fall", courses: [] },
   {
@@ -29,6 +31,28 @@ export function getEmptySemesters() {
     ...semester,
     courses: [],
   }));
+}
+
+export function cloneSemesters(semesters) {
+  return (semesters || []).map((semester) => ({
+    id: semester.id,
+    academicYear: semester.academicYear,
+    term: semester.term,
+    courses: (semester.courses || []).map((course) => ({
+      id: course.id,
+      code: course.code,
+      title: course.title,
+      creditHours: course.creditHours || "",
+    })),
+  }));
+}
+
+export function isValidObjectId(value) {
+  return (
+    typeof value === "string" &&
+    mongoose.Types.ObjectId.isValid(value) &&
+    String(new mongoose.Types.ObjectId(value)) === value
+  );
 }
 
 function isValidCourse(course) {
@@ -65,11 +89,15 @@ export function isValidPlanPayload(payload) {
   );
 }
 
+export function sanitizePlanName(name, fallback = "My Academic Plan") {
+  if (typeof name === "string" && name.trim()) {
+    return name.trim().slice(0, 120);
+  }
+  return fallback;
+}
+
 export function sanitizePlanPayload(payload) {
-  const name =
-    typeof payload.name === "string" && payload.name.trim()
-      ? payload.name.trim().slice(0, 120)
-      : "My Academic Plan";
+  const name = sanitizePlanName(payload?.name);
 
   const semesters = payload.semesters.map((semester) => ({
     id: semester.id.trim(),
@@ -104,6 +132,22 @@ export function serializePlan(planDoc) {
         creditHours: course.creditHours || "",
       })),
     })),
+    createdAt: planDoc.createdAt,
+    updatedAt: planDoc.updatedAt,
+  };
+}
+
+export function serializePlanSummary(planDoc) {
+  const courseCount = (planDoc.semesters || []).reduce(
+    (total, semester) => total + (semester.courses?.length || 0),
+    0
+  );
+
+  return {
+    id: planDoc._id.toString(),
+    name: planDoc.name,
+    courseCount,
+    createdAt: planDoc.createdAt,
     updatedAt: planDoc.updatedAt,
   };
 }

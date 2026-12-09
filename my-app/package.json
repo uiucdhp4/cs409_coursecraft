@@ -11,6 +11,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
+    "migrate:plan-indexes": "node scripts/migrate-plan-indexes.js",
     "start": "node server.js"
   },
   "dependencies": {

@@ -3,6 +3,7 @@ import { semesterLabel } from "./data";
 
 function AddToPlanModal({
   course,
+  planName,
   semesters,
   initialSemesterId,
   onConfirm,
@@ -54,6 +55,11 @@ function AddToPlanModal({
           <span className="course-code">{course.code}</span>
           <span>{course.title}</span>
         </p>
+        {planName && (
+          <p className="active-plan-banner modal-plan-target">
+            Adding to <strong>{planName}</strong>
+          </p>
+        )}
 
         <form onSubmit={handleConfirm}>
           <label htmlFor="semester-select">Select semester</label>

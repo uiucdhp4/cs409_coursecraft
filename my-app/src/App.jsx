@@ -1,15 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchAllCourses, getCourseDetails } from "./api";
-import { fetchCurrentPlan, saveCurrentPlan } from "./apiClient";
+import {
+  createPlan,
+  deletePlan,
+  duplicatePlan,
+  fetchPlan,
+  fetchPlans,
+  savePlan,
+  setActivePlan,
+} from "./apiClient";
 import { logout, subscribeToAuthChanges } from "./auth";
 import { getEmptyPlan, semesterLabel } from "./data";
 import { normalizePlan, toPlanCourse } from "./planStorage";
 import AddToPlanModal from "./AddToPlanModal";
+import ComparePlans from "./ComparePlans";
 import Login from "./Login";
 import Planner from "./Planner";
+import { CompactPlanSelector } from "./PlanManager";
 import "./App.css";
 
-function AppHeader({ currentPage, onNavigate, onLogout, userEmail }) {
+function AppHeader({
+  currentPage,
+  onNavigate,
+  onLogout,
+  userEmail,
+  plans,
+  activePlanId,
+  planBusy,
+  onSelectPlan,
+}) {
   return (
     <header className="topbar">
       <div className="topbar-left">
@@ -33,7 +52,9 @@ function AppHeader({ currentPage, onNavigate, onLogout, userEmail }) {
           <button
             type="button"
             className={
-              currentPage === "planner" ? "nav-link active" : "nav-link"
+              currentPage === "planner" || currentPage === "compare"
+                ? "nav-link active"
+                : "nav-link"
             }
             onClick={() => onNavigate("planner")}
           >
@@ -43,6 +64,12 @@ function AppHeader({ currentPage, onNavigate, onLogout, userEmail }) {
       </div>
 
       <div className="topbar-actions">
+        <CompactPlanSelector
+          plans={plans}
+          activePlanId={activePlanId}
+          busy={planBusy}
+          onSelectPlan={onSelectPlan}
+        />
         {userEmail && <span className="user-email">{userEmail}</span>}
         <span className="term-label">UIUC · Fall 2026</span>
         <button type="button" className="logout-button" onClick={onLogout}>
@@ -53,7 +80,11 @@ function AppHeader({ currentPage, onNavigate, onLogout, userEmail }) {
   );
 }
 
-function CourseExplorer({ onOpenAddToPlan, targetSemesterLabel }) {
+function CourseExplorer({
+  onOpenAddToPlan,
+  targetSemesterLabel,
+  activePlanName,
+}) {
   const [courses, setCourses] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [failedSubjects, setFailedSubjects] = useState([]);
@@ -159,8 +190,7 @@ function CourseExplorer({ onOpenAddToPlan, targetSemesterLabel }) {
       const matchesSearch =
         !query ||
         course.code.toLowerCase().includes(query) ||
-        course.title.toLowerCase().includes(query) ||
-        course.description.toLowerCase().includes(query);
+        course.title.toLowerCase().includes(query);
 
       return matchesSubject && matchesSearch;
     });
@@ -176,6 +206,11 @@ function CourseExplorer({ onOpenAddToPlan, targetSemesterLabel }) {
         <p className="subtitle">
           Find courses and start building your academic plan.
         </p>
+        {activePlanName && (
+          <p className="active-plan-banner">
+            Active plan: <strong>{activePlanName}</strong>
+          </p>
+        )}
         {targetSemesterLabel && (
           <p className="target-semester-banner">
             Adding courses to <strong>{targetSemesterLabel}</strong>. Choose a
@@ -187,7 +222,7 @@ function CourseExplorer({ onOpenAddToPlan, targetSemesterLabel }) {
       <section className="search-section">
         <input
           type="text"
-          placeholder="Search by course code, title, or description..."
+          placeholder="Search by course code or title..."
           value={search}
           onChange={(event) => {
             setSearch(event.target.value);
@@ -331,12 +366,22 @@ function CourseExplorer({ onOpenAddToPlan, targetSemesterLabel }) {
   );
 }
 
+function toPlanSummaries(plans) {
+  return plans.map((plan) => ({
+    id: plan.id,
+    name: plan.name,
+  }));
+}
+
 function App() {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [currentPage, setCurrentPage] = useState("explorer");
+  const [planSummaries, setPlanSummaries] = useState([]);
+  const [activePlanId, setActivePlanIdState] = useState("");
   const [plan, setPlan] = useState(() => getEmptyPlan());
   const [planLoading, setPlanLoading] = useState(false);
+  const [planBusy, setPlanBusy] = useState(false);
   const [planError, setPlanError] = useState("");
   const [planReady, setPlanReady] = useState(false);
   const [courseToAdd, setCourseToAdd] = useState(null);
@@ -345,11 +390,101 @@ function App() {
   const [saveError, setSaveError] = useState("");
   const [saveStatus, setSaveStatus] = useState("saved");
   const [saveRetry, setSaveRetry] = useState(0);
+  const [comparePair, setComparePair] = useState(null);
 
   const activeUidRef = useRef(null);
-  const saveSequenceRef = useRef(0);
+  const activePlanIdRef = useRef("");
+  const planRef = useRef(plan);
+  const planReadyRef = useRef(false);
+  const saveStatusRef = useRef("saved");
+  const dirtyRef = useRef(false);
   const skipNextSaveRef = useRef(false);
+  const saveSequenceRef = useRef(0);
+  const saveTimerRef = useRef(null);
   const saveQueueRef = useRef(Promise.resolve());
+
+  useEffect(() => {
+    planRef.current = plan;
+    activePlanIdRef.current = activePlanId;
+    planReadyRef.current = planReady;
+    saveStatusRef.current = saveStatus;
+  }, [plan, activePlanId, planReady, saveStatus]);
+
+  function clearAccountState() {
+    setPlanSummaries([]);
+    setActivePlanIdState("");
+    setPlan(getEmptyPlan());
+    setPlanReady(false);
+    setPlanLoading(false);
+    setPlanBusy(false);
+    setPlanError("");
+    setSaveError("");
+    setSaveStatus("saved");
+    setCurrentPage("explorer");
+    setCourseToAdd(null);
+    setPreselectedSemesterId(null);
+    setComparePair(null);
+    dirtyRef.current = false;
+    skipNextSaveRef.current = true;
+  }
+
+  function markPlanDirty(updater) {
+    dirtyRef.current = true;
+    setPlan((current) => {
+      const next = typeof updater === "function" ? updater(current) : updater;
+      planRef.current = next;
+      return next;
+    });
+  }
+
+  async function flushPendingSave() {
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+
+    await saveQueueRef.current.catch(() => {});
+
+    const uid = activeUidRef.current;
+    const planId = activePlanIdRef.current;
+    const snapshot = planRef.current;
+
+    if (!uid || !planId || !planReadyRef.current) return;
+    if (!dirtyRef.current && saveStatusRef.current === "saved") return;
+
+    const sequence = ++saveSequenceRef.current;
+    setSaveStatus("saving");
+    setSaveError("");
+
+    saveQueueRef.current = saveQueueRef.current.catch(() => {}).then(async () => {
+      if (activeUidRef.current !== uid) return;
+      await savePlan(planId, {
+        name: snapshot.name,
+        semesters: snapshot.semesters,
+      });
+      if (activeUidRef.current !== uid || sequence !== saveSequenceRef.current) {
+        return;
+      }
+      dirtyRef.current = false;
+      setSaveError("");
+      setSaveStatus("saved");
+      setPlanSummaries((current) =>
+        current.map((item) =>
+          item.id === planId ? { ...item, name: snapshot.name } : item
+        )
+      );
+    });
+
+    try {
+      await saveQueueRef.current;
+    } catch (err) {
+      if (activeUidRef.current === uid) {
+        setSaveError(err.message || "Could not save your academic plan.");
+        setSaveStatus("error");
+      }
+      throw err;
+    }
+  }
 
   useEffect(() => {
     const unsubscribe = subscribeToAuthChanges((nextUser) => {
@@ -358,15 +493,7 @@ function App() {
       setAuthLoading(false);
 
       if (!nextUser) {
-        setPlan(getEmptyPlan());
-        setPlanReady(false);
-        setPlanLoading(false);
-        setPlanError("");
-        setSaveError("");
-        setSaveStatus("saved");
-        setCurrentPage("explorer");
-        setCourseToAdd(null);
-        setPreselectedSemesterId(null);
+        clearAccountState();
       }
     });
 
@@ -379,25 +506,43 @@ function App() {
     const uid = user.uid;
     let cancelled = false;
 
-    async function loadPlanForUser() {
+    async function loadPlansForUser() {
       setPlanLoading(true);
       setPlanReady(false);
       setPlanError("");
       setSaveError("");
       skipNextSaveRef.current = true;
+      dirtyRef.current = false;
       setPlan(getEmptyPlan());
+      setActivePlanIdState("");
+      setPlanSummaries([]);
+      setComparePair(null);
 
       try {
-        const data = await fetchCurrentPlan();
+        const data = await fetchPlans();
         if (cancelled || activeUidRef.current !== uid) return;
 
+        const plans = (data.plans || []).map((item) => normalizePlan(item));
+        const summaries = toPlanSummaries(plans);
+        const selectedId =
+          data.activePlanId && plans.some((item) => item.id === data.activePlanId)
+            ? data.activePlanId
+            : plans[0]?.id || "";
+
+        const selected =
+          plans.find((item) => item.id === selectedId) || getEmptyPlan();
+
         skipNextSaveRef.current = true;
-        setPlan(normalizePlan(data));
-        setPlanReady(true);
+        dirtyRef.current = false;
+        setPlanSummaries(summaries);
+        setActivePlanIdState(selectedId);
+        setPlan(selected);
+        setPlanReady(Boolean(selectedId));
       } catch (err) {
         if (cancelled || activeUidRef.current !== uid) return;
-        setPlanError(err.message || "Could not load your academic plan.");
+        setPlanError(err.message || "Could not load your academic plans.");
         skipNextSaveRef.current = true;
+        dirtyRef.current = false;
         setPlan(getEmptyPlan());
         setPlanReady(false);
       } finally {
@@ -407,7 +552,7 @@ function App() {
       }
     }
 
-    loadPlanForUser();
+    loadPlansForUser();
 
     return () => {
       cancelled = true;
@@ -415,53 +560,81 @@ function App() {
   }, [user]);
 
   useEffect(() => {
-    if (!user || !planReady || planLoading) return undefined;
+    if (!user || !planReady || planLoading || !activePlanId) return undefined;
     if (skipNextSaveRef.current) {
       skipNextSaveRef.current = false;
       return undefined;
     }
 
     const uid = user.uid;
+    const planId = activePlanId;
+    const snapshot = {
+      name: plan.name,
+      semesters: plan.semesters,
+    };
     const sequence = ++saveSequenceRef.current;
     setSaveStatus("saving");
     setSaveError("");
-    const timer = window.setTimeout(() => {
+
+    saveTimerRef.current = window.setTimeout(() => {
       saveQueueRef.current = saveQueueRef.current.catch(() => {}).then(async () => {
         if (activeUidRef.current !== uid) return;
-        await saveCurrentPlan(plan);
-        if (activeUidRef.current !== uid || sequence !== saveSequenceRef.current) {
+        await savePlan(planId, snapshot);
+        if (
+          activeUidRef.current !== uid ||
+          sequence !== saveSequenceRef.current
+        ) {
           return;
         }
+        dirtyRef.current = false;
         setSaveError("");
         setSaveStatus("saved");
+        setPlanSummaries((current) =>
+          current.map((item) =>
+            item.id === planId ? { ...item, name: snapshot.name } : item
+          )
+        );
       }).catch((err) => {
-        if (activeUidRef.current !== uid || sequence !== saveSequenceRef.current) {
+        if (
+          activeUidRef.current !== uid ||
+          sequence !== saveSequenceRef.current
+        ) {
           return;
         }
         setSaveError(err.message || "Could not save your academic plan.");
         setSaveStatus("error");
       });
-    }, 100);
+    }, 150);
 
-    return () => window.clearTimeout(timer);
-  }, [plan, planReady, planLoading, user, saveRetry]);
+    return () => {
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    };
+  }, [plan, planReady, planLoading, user, activePlanId, saveRetry]);
 
   useEffect(() => {
     if (saveStatus === "saved") return undefined;
-    const warn = (event) => { event.preventDefault(); event.returnValue = ""; };
+    const warn = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [saveStatus]);
 
   useEffect(() => {
     if (!toast) return undefined;
-
     const timer = window.setTimeout(() => setToast(""), 2500);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
   async function handleLogout() {
     try {
+      if (dirtyRef.current || saveStatusRef.current !== "saved") {
+        await flushPendingSave();
+      }
       await logout();
     } catch {
       setToast("Could not log out. Please try again.");
@@ -472,6 +645,139 @@ function App() {
     setCurrentPage(page);
     if (page === "planner") {
       setPreselectedSemesterId(null);
+      setComparePair(null);
+    }
+  }
+
+  async function switchToPlan(nextPlanId, { persistActive = true } = {}) {
+    if (!nextPlanId || nextPlanId === activePlanIdRef.current) return;
+
+    setPlanBusy(true);
+    try {
+      await flushPendingSave();
+
+      const data = await fetchPlan(nextPlanId);
+      if (activeUidRef.current !== user?.uid) return;
+
+      const nextPlan = normalizePlan(data);
+      skipNextSaveRef.current = true;
+      dirtyRef.current = false;
+      setActivePlanIdState(nextPlan.id);
+      setPlan(nextPlan);
+      setPlanReady(true);
+      setCourseToAdd(null);
+      setComparePair(null);
+
+      if (persistActive) {
+        await setActivePlan(nextPlan.id);
+      }
+    } catch (err) {
+      setToast(err.message || "Could not switch academic plans.");
+    } finally {
+      setPlanBusy(false);
+    }
+  }
+
+  async function handleCreatePlan(name) {
+    setPlanBusy(true);
+    try {
+      await flushPendingSave();
+      const created = await createPlan(name);
+      const nextPlan = normalizePlan(created);
+      skipNextSaveRef.current = true;
+      dirtyRef.current = false;
+      setPlanSummaries((current) => [...current, { id: nextPlan.id, name: nextPlan.name }]);
+      setActivePlanIdState(nextPlan.id);
+      setPlan(nextPlan);
+      setPlanReady(true);
+      setCurrentPage("planner");
+      setToast(`Created ${nextPlan.name}.`);
+    } catch (err) {
+      setToast(err.message || "Could not create plan.");
+    } finally {
+      setPlanBusy(false);
+    }
+  }
+
+  async function handleDuplicatePlan(name) {
+    if (!activePlanId) return;
+    setPlanBusy(true);
+    try {
+      await flushPendingSave();
+      const created = await duplicatePlan(activePlanId, name);
+      const nextPlan = normalizePlan(created);
+      skipNextSaveRef.current = true;
+      dirtyRef.current = false;
+      setPlanSummaries((current) => [...current, { id: nextPlan.id, name: nextPlan.name }]);
+      setActivePlanIdState(nextPlan.id);
+      setPlan(nextPlan);
+      setPlanReady(true);
+      setToast(`Duplicated as ${nextPlan.name}.`);
+    } catch (err) {
+      setToast(err.message || "Could not duplicate plan.");
+    } finally {
+      setPlanBusy(false);
+    }
+  }
+
+  async function handleRenamePlan(name) {
+    if (!activePlanId) return;
+    markPlanDirty((current) => ({ ...current, name }));
+    setPlanSummaries((current) =>
+      current.map((item) =>
+        item.id === activePlanId ? { ...item, name } : item
+      )
+    );
+    setToast(`Renamed to ${name}.`);
+  }
+
+  async function handleDeletePlan() {
+    if (!activePlanId) return;
+    if (planSummaries.length <= 1) {
+      setToast("You cannot delete your only academic plan.");
+      return;
+    }
+
+    setPlanBusy(true);
+    try {
+      await flushPendingSave();
+      const result = await deletePlan(activePlanId);
+      const nextActiveId = result.activePlanId;
+      const remaining = planSummaries.filter((item) => item.id !== activePlanId);
+      setPlanSummaries(remaining);
+
+      const data = await fetchPlan(nextActiveId);
+      const nextPlan = normalizePlan(data);
+      skipNextSaveRef.current = true;
+      dirtyRef.current = false;
+      setActivePlanIdState(nextPlan.id);
+      setPlan(nextPlan);
+      setPlanReady(true);
+      setToast("Plan deleted.");
+    } catch (err) {
+      setToast(err.message || "Could not delete plan.");
+    } finally {
+      setPlanBusy(false);
+    }
+  }
+
+  async function handleComparePlans(leftId, rightId) {
+    setPlanBusy(true);
+    try {
+      await flushPendingSave();
+      const [left, right] = await Promise.all([
+        fetchPlan(leftId),
+        fetchPlan(rightId),
+      ]);
+      setComparePair({
+        left: normalizePlan(left),
+        right: normalizePlan(right),
+      });
+      setCurrentPage("compare");
+    } catch (err) {
+      setToast(err.message || "Could not load plans for comparison.");
+    } finally {
+      setPlanBusy(false);
     }
   }
 
@@ -485,7 +791,7 @@ function App() {
     const planCourse = toPlanCourse(courseToAdd);
     const semester = plan.semesters.find((item) => item.id === semesterId);
 
-    setPlan((current) => ({
+    markPlanDirty((current) => ({
       ...current,
       semesters: current.semesters.map((item) => {
         if (item.id !== semesterId) return item;
@@ -501,14 +807,14 @@ function App() {
 
     setToast(
       `${planCourse.code} added to ${
-        semester ? semesterLabel(semester) : "your plan"
+        semester ? semesterLabel(semester) : plan.name
       }.`
     );
     setCourseToAdd(null);
   }
 
   function handleRemoveCourse(courseId, semesterId) {
-    setPlan((current) => ({
+    markPlanDirty((current) => ({
       ...current,
       semesters: current.semesters.map((semester) => {
         if (semester.id !== semesterId) return semester;
@@ -537,7 +843,7 @@ function App() {
       return;
     }
 
-    setPlan((current) => ({
+    markPlanDirty((current) => ({
       ...current,
       semesters: current.semesters.map((semester) => {
         if (semester.id === fromSemesterId) {
@@ -598,7 +904,7 @@ function App() {
               Course<span className="brand-accent">Craft</span>
             </span>
           </div>
-          <p className="status-message">Loading your academic plan...</p>
+          <p className="status-message">Loading your academic plans...</p>
         </div>
       </main>
     );
@@ -641,6 +947,10 @@ function App() {
             onNavigate={handleNavigate}
             onLogout={handleLogout}
             userEmail={user.email}
+            plans={planSummaries}
+            activePlanId={activePlanId}
+            planBusy={planBusy}
+            onSelectPlan={switchToPlan}
           />
         </div>
       </div>
@@ -653,23 +963,51 @@ function App() {
 
       {saveError && (
         <div className="toast-message toast-error" role="alert">
-          Could not save plan: {saveError}
-          <button type="button" onClick={() => setSaveRetry((count) => count + 1)}>Retry save</button>
+          Could not save plan: {saveError}{" "}
+          <button
+            type="button"
+            onClick={() => setSaveRetry((count) => count + 1)}
+          >
+            Retry save
+          </button>
         </div>
       )}
 
-      {!saveError && <p className="status-message" role="status">{saveStatus === "saving" ? "Saving plan…" : "Plan saved"}</p>}
+      {!saveError && (
+        <p className="status-message save-status" role="status">
+          {saveStatus === "saving" ? "Saving plan…" : `Saved · ${plan.name}`}
+        </p>
+      )}
 
       {currentPage === "explorer" ? (
         <CourseExplorer
           onOpenAddToPlan={handleOpenAddToPlan}
+          activePlanName={plan.name}
           targetSemesterLabel={
             targetSemester ? semesterLabel(targetSemester) : null
           }
         />
+      ) : currentPage === "compare" && comparePair ? (
+        <ComparePlans
+          planA={comparePair.left}
+          planB={comparePair.right}
+          onBack={() => {
+            setComparePair(null);
+            setCurrentPage("planner");
+          }}
+        />
       ) : (
         <Planner
           plan={plan}
+          plans={planSummaries}
+          activePlanId={activePlanId}
+          planBusy={planBusy}
+          onSelectPlan={switchToPlan}
+          onCreatePlan={handleCreatePlan}
+          onDuplicatePlan={handleDuplicatePlan}
+          onRenamePlan={handleRenamePlan}
+          onDeletePlan={handleDeletePlan}
+          onComparePlans={handleComparePlans}
           onRemoveCourse={handleRemoveCourse}
           onMoveCourse={handleMoveCourse}
           onAddCourseForSemester={handleAddCourseForSemester}
@@ -679,6 +1017,7 @@ function App() {
       {courseToAdd && (
         <AddToPlanModal
           course={courseToAdd}
+          planName={plan.name}
           semesters={plan.semesters}
           initialSemesterId={preselectedSemesterId}
           onConfirm={handleConfirmAdd}

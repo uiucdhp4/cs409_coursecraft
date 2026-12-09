@@ -25,7 +25,6 @@ const planSchema = new mongoose.Schema(
     firebaseUid: {
       type: String,
       required: true,
-      unique: true,
       index: true,
       trim: true,
     },
@@ -33,7 +32,7 @@ const planSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      unique: true,
+      index: true,
     },
     name: {
       type: String,

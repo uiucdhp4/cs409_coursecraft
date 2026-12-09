@@ -888,6 +888,218 @@ select {
   background: #eef2f7;
 }
 
+.active-plan-banner {
+  margin: 12px 0 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.active-plan-banner strong {
+  color: var(--illini-blue);
+}
+
+.modal-plan-target {
+  margin: 0 0 16px;
+}
+
+.modal-panel input[type="text"] {
+  width: 100%;
+  height: 44px;
+  margin-bottom: 8px;
+  padding: 0 12px;
+  color: var(--text-primary);
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  outline: none;
+}
+
+.modal-panel input[type="text"]:focus {
+  border-color: var(--industrial-blue);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.modal-panel label + select,
+.modal-panel label + input {
+  margin-bottom: 12px;
+}
+
+.save-status {
+  margin: 8px auto 0;
+  padding: 0 32px;
+  max-width: 1200px;
+  text-align: right;
+  font-size: 13px;
+}
+
+.plan-manager {
+  margin: 0 0 28px;
+  padding: 16px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.plan-manager-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+
+.plan-manager-label {
+  color: var(--illini-blue);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.plan-select {
+  min-width: 220px;
+  height: 40px;
+  padding: 0 10px;
+  color: var(--text-primary);
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.plan-select.compact {
+  min-width: 150px;
+  max-width: 200px;
+  height: 34px;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.plan-select.compact option {
+  color: var(--text-primary);
+  background: var(--card-bg);
+}
+
+.plan-manager-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.compact-plan-selector {
+  display: inline-flex;
+  align-items: center;
+}
+
+.compare-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.compare-summary-card,
+.compare-diff-panel {
+  padding: 16px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.compare-summary-card h2,
+.compare-diff-panel h2,
+.compare-diff-panel h3 {
+  margin: 0 0 8px;
+  color: var(--illini-blue);
+  font-family: var(--font-sans);
+  font-size: 16px;
+}
+
+.compare-summary-card p {
+  margin: 4px 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.compare-diff-panel {
+  margin-bottom: 24px;
+}
+
+.compare-diff-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.compare-course-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.compare-course {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  background: var(--page-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.compare-course.diff {
+  border-left: 3px solid var(--illini-orange);
+}
+
+.compare-empty {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.compare-semester-credits {
+  margin: 0 0 8px;
+  color: var(--illini-blue);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.compare-table-wrap {
+  overflow-x: auto;
+  margin-bottom: 40px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card-bg);
+}
+
+.compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.compare-table th,
+.compare-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  text-align: left;
+}
+
+.compare-table thead th {
+  background: #eef2f7;
+  color: var(--illini-blue);
+  font-weight: 700;
+}
+
+.compare-table tbody th {
+  width: 18%;
+  color: var(--illini-blue);
+  font-weight: 700;
+  background: #f8fafc;
+}
+
 /* RESPONSIVE DESIGN */
 @media (max-width: 850px) {
   .course-grid {
@@ -909,6 +1121,11 @@ select {
   }
 
   .semester-row {
+    grid-template-columns: 1fr;
+  }
+
+  .compare-summary-grid,
+  .compare-diff-columns {
     grid-template-columns: 1fr;
   }
 }

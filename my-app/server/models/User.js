@@ -15,6 +15,11 @@ const userSchema = new mongoose.Schema(
       trim: true,
       lowercase: true,
     },
+    activePlanId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Plan",
+      default: null,
+    },
   },
   { timestamps: true }
 );

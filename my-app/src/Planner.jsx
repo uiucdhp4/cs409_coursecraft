@@ -1,14 +1,18 @@
 import { ACADEMIC_YEARS, semesterLabel } from "./data";
-
-function sumCreditHours(courses) {
-  return courses.reduce((total, course) => {
-    const value = parseFloat(course.creditHours);
-    return total + (Number.isFinite(value) ? value : 0);
-  }, 0);
-}
+import PlanManager from "./PlanManager";
+import { formatCreditSummary, summarizeCredits } from "./planStats";
 
 function Planner({
   plan,
+  plans,
+  activePlanId,
+  planBusy,
+  onSelectPlan,
+  onCreatePlan,
+  onDuplicatePlan,
+  onRenamePlan,
+  onDeletePlan,
+  onComparePlans,
   onRemoveCourse,
   onMoveCourse,
   onAddCourseForSemester,
@@ -21,7 +25,23 @@ function Planner({
         <p className="subtitle">
           Build your four-year schedule across eight semesters.
         </p>
+        <p className="active-plan-banner">
+          Editing <strong>{plan.name}</strong>
+        </p>
       </section>
+
+      <PlanManager
+        plans={plans}
+        activePlanId={activePlanId}
+        activePlanName={plan.name}
+        busy={planBusy}
+        onSelectPlan={onSelectPlan}
+        onCreatePlan={onCreatePlan}
+        onDuplicatePlan={onDuplicatePlan}
+        onRenamePlan={onRenamePlan}
+        onDeletePlan={onDeletePlan}
+        onComparePlans={onComparePlans}
+      />
 
       <div className="planner-years">
         {ACADEMIC_YEARS.map((yearLabel) => {
@@ -35,7 +55,7 @@ function Planner({
 
               <div className="semester-row">
                 {yearSemesters.map((semester) => {
-                  const creditTotal = sumCreditHours(semester.courses);
+                  const creditSummary = summarizeCredits(semester.courses);
 
                   return (
                     <article className="semester-card" key={semester.id}>
@@ -51,8 +71,7 @@ function Planner({
                           </span>
                           {semester.courses.length > 0 && (
                             <span className="semester-credits">
-                              {creditTotal} credit
-                              {creditTotal === 1 ? "" : "s"}
+                              {formatCreditSummary(creditSummary)}
                             </span>
                           )}
                         </div>

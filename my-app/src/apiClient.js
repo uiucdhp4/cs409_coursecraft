@@ -50,10 +50,57 @@ export async function apiRequest(path, options = {}) {
   return data;
 }
 
+export async function fetchPlans() {
+  return apiRequest("/api/plans");
+}
+
+export async function fetchPlan(planId) {
+  return apiRequest(`/api/plans/${planId}`);
+}
+
+export async function createPlan(name) {
+  return apiRequest("/api/plans", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+}
+
+export async function savePlan(planId, plan) {
+  return apiRequest(`/api/plans/${planId}`, {
+    method: "PUT",
+    body: JSON.stringify({
+      name: plan.name,
+      semesters: plan.semesters,
+    }),
+  });
+}
+
+export async function deletePlan(planId) {
+  return apiRequest(`/api/plans/${planId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function duplicatePlan(planId, name) {
+  return apiRequest(`/api/plans/${planId}/duplicate`, {
+    method: "POST",
+    body: JSON.stringify(name ? { name } : {}),
+  });
+}
+
+export async function setActivePlan(planId) {
+  return apiRequest("/api/plans/active", {
+    method: "PUT",
+    body: JSON.stringify({ planId }),
+  });
+}
+
+/** @deprecated Prefer fetchPlans + fetchPlan / savePlan with an explicit plan id. */
 export async function fetchCurrentPlan() {
   return apiRequest("/api/plans/current");
 }
 
+/** @deprecated Prefer savePlan(planId, plan). */
 export async function saveCurrentPlan(plan) {
   return apiRequest("/api/plans/current", {
     method: "PUT",
