@@ -94,6 +94,53 @@ export async function fetchCourseDetails(course, year = "2026", term = "fall") {
   };
 }
 
+const DETAIL_CONCURRENCY = 4;
+const detailCache = new Map();
+const detailInflight = new Map();
+const detailQueue = [];
+let activeDetailFetches = 0;
+
+function pumpDetailQueue() {
+  while (activeDetailFetches < DETAIL_CONCURRENCY && detailQueue.length > 0) {
+    const job = detailQueue.shift();
+    activeDetailFetches += 1;
+
+    fetchCourseDetails(job.course, job.year, job.term)
+      .then((details) => {
+        detailCache.set(job.course.id, details);
+        job.resolve(details);
+      })
+      .catch(job.reject)
+      .finally(() => {
+        activeDetailFetches -= 1;
+        detailInflight.delete(job.course.id);
+        pumpDetailQueue();
+      });
+  }
+}
+
+// Cached, concurrency-limited detail fetch for View course / Add to Plan.
+export function getCourseDetails(course, year = "2026", term = "fall") {
+  if (course?.detailsLoaded) {
+    detailCache.set(course.id, course);
+    return Promise.resolve(course);
+  }
+
+  const cached = detailCache.get(course.id);
+  if (cached) return Promise.resolve(cached);
+
+  const inflight = detailInflight.get(course.id);
+  if (inflight) return inflight;
+
+  const promise = new Promise((resolve, reject) => {
+    detailQueue.push({ course, year, term, resolve, reject });
+    pumpDetailQueue();
+  });
+
+  detailInflight.set(course.id, promise);
+  return promise;
+}
+
 // Fetch all courses for one subject in a given catalog term.
 export async function fetchSubjectCourses(
   subject,

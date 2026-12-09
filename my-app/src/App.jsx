@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fetchAllCourses, fetchCourseDetails } from "./api";
+import { fetchAllCourses, getCourseDetails } from "./api";
 import { fetchCurrentPlan, saveCurrentPlan } from "./apiClient";
 import { logout, subscribeToAuthChanges } from "./auth";
 import { getEmptyPlan, semesterLabel } from "./data";
@@ -57,9 +57,7 @@ function CourseExplorer({ onOpenAddToPlan, targetSemesterLabel }) {
   const [courses, setCourses] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [failedSubjects, setFailedSubjects] = useState([]);
-  const [descriptionProgress, setDescriptionProgress] = useState(null);
   const [visibleCount, setVisibleCount] = useState(60);
-  const cancelSearchRef = useRef(false);
   const [search, setSearch] = useState("");
   const [subject, setSubject] = useState("ALL");
   const [loading, setLoading] = useState(true);
@@ -67,15 +65,22 @@ function CourseExplorer({ onOpenAddToPlan, targetSemesterLabel }) {
   const [detailCourse, setDetailCourse] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
+  const [addingCourseId, setAddingCourseId] = useState("");
+
+  function cacheCourseDetails(details) {
+    setCourses((current) =>
+      current.map((item) => (item.id === details.id ? details : item))
+    );
+  }
 
   async function showDetails(course) {
     setDetailCourse(course);
     setDetailError("");
     setDetailLoading(true);
     try {
-      const details = await fetchCourseDetails(course);
+      const details = await getCourseDetails(course);
       setDetailCourse(details);
-      setCourses((current) => current.map((item) => item.id === course.id ? details : item));
+      cacheCourseDetails(details);
     } catch {
       setDetailError("Course details could not be loaded. Please try again.");
     } finally {
@@ -83,9 +88,26 @@ function CourseExplorer({ onOpenAddToPlan, targetSemesterLabel }) {
     }
   }
 
+  async function handleAddToPlan(course) {
+    setAddingCourseId(course.id);
+    setDetailError("");
+    try {
+      const details = await getCourseDetails(course);
+      cacheCourseDetails(details);
+      onOpenAddToPlan(details);
+    } catch {
+      setDetailCourse(course);
+      setDetailLoading(false);
+      setDetailError("Course details could not be loaded. Please try again.");
+    } finally {
+      setAddingCourseId("");
+    }
+  }
+
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
+
     async function loadCourses() {
       try {
         setLoading(true);
@@ -93,66 +115,57 @@ function CourseExplorer({ onOpenAddToPlan, targetSemesterLabel }) {
 
         const data = await fetchAllCourses("2026", "fall", {
           signal: controller.signal,
-          onSubjects: (items) => { if (active) setSubjects(items); },
-          onBatch: (items) => { if (active) setCourses((current) => [...current, ...items]); },
+          onSubjects: (items) => {
+            if (active) setSubjects(items);
+          },
+          onBatch: (items) => {
+            if (active) setCourses((current) => [...current, ...items]);
+          },
         });
+
         if (active) {
           setCourses((current) => {
-            const details = new Map(current.filter((course) => course.detailsLoaded).map((course) => [course.id, course]));
-            return data.courses.map((course) => details.get(course.id) || course);
+            const details = new Map(
+              current
+                .filter((course) => course.detailsLoaded)
+                .map((course) => [course.id, course])
+            );
+            return data.courses.map(
+              (course) => details.get(course.id) || course
+            );
           });
           setFailedSubjects(data.failedSubjects);
         }
       } catch (err) {
-        if (active) setError(err.message || "Something went wrong.");
+        if (!active || err.name === "AbortError") return;
+        setError(err.message || "Something went wrong.");
       } finally {
         if (active) setLoading(false);
       }
     }
 
     loadCourses();
-    return () => { active = false; controller.abort(); cancelSearchRef.current = true; };
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, []);
-
-  async function searchDescriptions() {
-    cancelSearchRef.current = false;
-    const pending = courses.filter((course) => !course.detailsLoaded);
-    let next = 0;
-    let completed = 0;
-    let failed = 0;
-    setDescriptionProgress({ completed, total: pending.length, failed, running: true });
-    await Promise.all(Array.from({ length: Math.min(8, pending.length) }, async () => {
-      while (!cancelSearchRef.current && next < pending.length) {
-        const course = pending[next++];
-        try {
-          const details = await fetchCourseDetails(course);
-          if (cancelSearchRef.current) return;
-          setCourses((current) => current.map((item) => item.id === course.id ? details : item));
-        } catch {
-          failed++;
-        }
-        completed++;
-        if (!cancelSearchRef.current) setDescriptionProgress({ completed, total: pending.length, failed, running: true });
-      }
-    }));
-    if (!cancelSearchRef.current) setDescriptionProgress({ completed, total: pending.length, failed, running: false });
-  }
 
   const filteredCourses = useMemo(() => {
     const query = search.toLowerCase().trim();
 
     return courses.filter((course) => {
       const matchesSubject = subject === "ALL" || course.subject === subject;
-
       const matchesSearch =
         !query ||
         course.code.toLowerCase().includes(query) ||
-        course.title.toLowerCase().includes(query) ||
-        course.description.toLowerCase().includes(query);
+        course.title.toLowerCase().includes(query);
 
       return matchesSubject && matchesSearch;
     });
   }, [courses, search, subject]);
+
+  const visibleCourses = filteredCourses.slice(0, visibleCount);
 
   return (
     <main className="coursecraft">
@@ -173,14 +186,20 @@ function CourseExplorer({ onOpenAddToPlan, targetSemesterLabel }) {
       <section className="search-section">
         <input
           type="text"
-          placeholder="Search by course code, title, or keyword..."
+          placeholder="Search by course code or title..."
           value={search}
-          onChange={(event) => { setSearch(event.target.value); setVisibleCount(60); }}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            setVisibleCount(60);
+          }}
         />
 
         <select
           value={subject}
-          onChange={(event) => { setSubject(event.target.value); setVisibleCount(60); }}
+          onChange={(event) => {
+            setSubject(event.target.value);
+            setVisibleCount(60);
+          }}
         >
           <option value="ALL">All departments</option>
           {subjects.map((item) => (
@@ -191,22 +210,20 @@ function CourseExplorer({ onOpenAddToPlan, targetSemesterLabel }) {
         </select>
       </section>
 
-      {!loading && !error && <p className="status-message">
-        Search covers course codes and titles. To include descriptions, load course details across the catalog; this may take time.
-        {" "}<button type="button" disabled={descriptionProgress?.running || courses.every((course) => course.detailsLoaded)} onClick={searchDescriptions}>Search descriptions</button>
-        {descriptionProgress && <> {descriptionProgress.completed} of {descriptionProgress.total} checked{descriptionProgress.failed ? `; ${descriptionProgress.failed} could not be loaded` : ""}{descriptionProgress.running ? "…" : "."}</>}
-      </p>}
-      {failedSubjects.length > 0 && <p className="error-message">Some departments could not be loaded: {failedSubjects.join(", ")}. Reload to try again.</p>}
+      {failedSubjects.length > 0 && (
+        <p className="error-message">
+          Some departments could not be loaded: {failedSubjects.join(", ")}.
+          Reload to try again.
+        </p>
+      )}
 
       <div className="results-heading">
         <h2>Available Courses</h2>
-        {!error && (
-          <span>{filteredCourses.length} courses found</span>
-        )}
+        {!error && <span>{filteredCourses.length} courses found</span>}
       </div>
 
       {loading && (
-        <p className="status-message">Loading more departments from UIUC...</p>
+        <p className="status-message">Loading departments from UIUC...</p>
       )}
 
       {error && (
@@ -221,23 +238,28 @@ function CourseExplorer({ onOpenAddToPlan, targetSemesterLabel }) {
       )}
 
       <section className="course-grid">
-        {filteredCourses.slice(0, visibleCount).map((course) => (
+        {visibleCourses.map((course) => (
           <article className="course-card" key={course.id}>
             <div className="course-card-top">
               <span className="course-code">{course.code}</span>
               <span className="credit-hours">
-                {course.detailsLoaded ? (course.creditHours || "Credits unavailable") : "View course for credits"}
+                {course.detailsLoaded
+                  ? course.creditHours || "Credits unavailable"
+                  : "View course for credits"}
               </span>
             </div>
 
             <h3>{course.title}</h3>
 
             <p className="course-description">
-              {course.detailsLoaded ? (course.description || "No description available.") : "View course for description."}
+              {course.detailsLoaded
+                ? course.description || "No description available."
+                : "View course for description."}
             </p>
 
             <div className="course-card-actions">
               <button
+                type="button"
                 className="details-button"
                 onClick={() => showDetails(course)}
               >
@@ -246,33 +268,61 @@ function CourseExplorer({ onOpenAddToPlan, targetSemesterLabel }) {
               <button
                 type="button"
                 className="add-to-plan-button"
-                onClick={async () => {
-                  try {
-                    const details = await fetchCourseDetails(course);
-                    setCourses((current) => current.map((item) => item.id === course.id ? details : item));
-                    onOpenAddToPlan(details);
-                  } catch {
-                    setDetailCourse(course);
-                    setDetailError("Course details could not be loaded. Please try again.");
-                  }
-                }}
+                disabled={addingCourseId === course.id}
+                onClick={() => handleAddToPlan(course)}
               >
-                Add to Plan
+                {addingCourseId === course.id ? "Loading..." : "Add to Plan"}
               </button>
             </div>
           </article>
         ))}
       </section>
-      {visibleCount < filteredCourses.length && <button type="button" onClick={() => setVisibleCount((count) => count + 60)}>Show more courses</button>}
+
+      {visibleCount < filteredCourses.length && (
+        <button
+          type="button"
+          className="show-more-button"
+          onClick={() => setVisibleCount((count) => count + 60)}
+        >
+          Show more courses
+        </button>
+      )}
+
       {detailCourse && (
-        <div className="modal-backdrop" role="presentation" onClick={() => setDetailCourse(null)}>
-          <div className="modal-panel" role="dialog" aria-modal="true" aria-labelledby="course-detail-title" onClick={(event) => event.stopPropagation()}>
-            <h2 id="course-detail-title">{detailCourse.code}: {detailCourse.title}</h2>
-            {detailLoading ? <p>Loading course details...</p> : detailError ? <p className="modal-error">{detailError}</p> : <>
-              <p>{detailCourse.creditHours || "Credit hours unavailable"}</p>
-              <p>{detailCourse.description || "No description available."}</p>
-            </>}
-            <div className="modal-actions"><button type="button" className="modal-cancel" onClick={() => setDetailCourse(null)}>Close</button></div>
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={() => setDetailCourse(null)}
+        >
+          <div
+            className="modal-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="course-detail-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="course-detail-title">
+              {detailCourse.code}: {detailCourse.title}
+            </h2>
+            {detailLoading ? (
+              <p>Loading course details...</p>
+            ) : detailError ? (
+              <p className="modal-error">{detailError}</p>
+            ) : (
+              <>
+                <p>{detailCourse.creditHours || "Credit hours unavailable"}</p>
+                <p>{detailCourse.description || "No description available."}</p>
+              </>
+            )}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="modal-cancel"
+                onClick={() => setDetailCourse(null)}
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

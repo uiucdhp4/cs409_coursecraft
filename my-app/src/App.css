@@ -834,6 +834,23 @@ select {
   background: #eef2f7;
 }
 
+.show-more-button {
+  display: block;
+  margin: 24px auto 0;
+  padding: 10px 16px;
+  color: var(--illini-blue);
+  background: var(--card-bg);
+  border: 1px solid var(--illini-blue);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.show-more-button:hover {
+  background: #eef2f7;
+}
+
 /* STATUS MESSAGES */
 .status-message {
   padding: 28px;
