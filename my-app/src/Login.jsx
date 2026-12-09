@@ -104,7 +104,9 @@ function Login() {
       <div className="login-panel">
         <div className="login-brand">
           <span className="brand-icon">C</span>
-          <span>CourseCraft</span>
+          <span>
+            Course<span className="brand-accent">Craft</span>
+          </span>
         </div>
 
         <p className="login-eyebrow">UNIVERSITY OF ILLINOIS</p>

@@ -15,7 +15,9 @@ function AppHeader({ currentPage, onNavigate, onLogout, userEmail }) {
       <div className="topbar-left">
         <div className="brand">
           <span className="brand-icon">C</span>
-          <span>CourseCraft</span>
+          <span>
+            Course<span className="brand-accent">Craft</span>
+          </span>
         </div>
 
         <nav className="main-nav" aria-label="Primary">
@@ -418,7 +420,9 @@ function App() {
         <div className="login-panel">
           <div className="login-brand">
             <span className="brand-icon">C</span>
-            <span>CourseCraft</span>
+            <span>
+              Course<span className="brand-accent">Craft</span>
+            </span>
           </div>
           <p className="status-message">Checking authentication...</p>
         </div>
@@ -436,7 +440,9 @@ function App() {
         <div className="login-panel">
           <div className="login-brand">
             <span className="brand-icon">C</span>
-            <span>CourseCraft</span>
+            <span>
+              Course<span className="brand-accent">Craft</span>
+            </span>
           </div>
           <p className="status-message">Loading your academic plan...</p>
         </div>
@@ -450,7 +456,9 @@ function App() {
         <div className="login-panel">
           <div className="login-brand">
             <span className="brand-icon">C</span>
-            <span>CourseCraft</span>
+            <span>
+              Course<span className="brand-accent">Craft</span>
+            </span>
           </div>
           <div className="error-message">
             <p>{planError}</p>
@@ -472,13 +480,15 @@ function App() {
 
   return (
     <div className="app-shell">
-      <div className="coursecraft header-wrap">
-        <AppHeader
-          currentPage={currentPage}
-          onNavigate={handleNavigate}
-          onLogout={handleLogout}
-          userEmail={user.email}
-        />
+      <div className="header-wrap">
+        <div className="coursecraft">
+          <AppHeader
+            currentPage={currentPage}
+            onNavigate={handleNavigate}
+            onLogout={handleLogout}
+            userEmail={user.email}
+          />
+        </div>
       </div>
 
       {toast && (
