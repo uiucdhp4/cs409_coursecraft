@@ -1,24 +1,26 @@
 
 const API_BASE = "/api/course-explorer";
-// Subjects to include in the initial CourseCraft search.
-// We can expand this list later.
-export const SUBJECTS = [
-  "CS",
-  "MATH",
-  "STAT",
-  "ECE",
-  "PHYS",
-  "CHEM",
-  "ECON",
-  "ENG",
-  "RHET",
-  "PSYC",
-  "IB",
-  "KIN",
-];
+export async function fetchSubjects(year = "2026", term = "fall", signal) {
+  const xml = await fetchXML(`catalog/${year}/${term}`, signal);
+  return Array.from(xml.querySelectorAll("subjects > subject"))
+    .map((element) => ({ id: element.getAttribute("id"), name: element.textContent.trim() }))
+    .filter((subject) => subject.id);
+}
 
-async function fetchXML(path) {
-  const response = await fetch(`${API_BASE}/${path}.xml`);
+async function fetchXML(path, signal) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await fetchXMLOnce(path, signal);
+    } catch (error) {
+      if (signal?.aborted || attempt === 1) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+}
+
+async function fetchXMLOnce(path, signal) {
+  const timeout = AbortSignal.timeout(15000);
+  const response = await fetch(`${API_BASE}/${path}.xml`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
 
   if (!response.ok) {
     throw new Error(`Course API error: ${response.status}`);
@@ -54,7 +56,7 @@ function parseCourse(element, subject) {
     element.getAttribute("id") ||
     getText(element, ["courseNumber", "number"]);
 
-  const title = getText(element, ["label", "title", "name"]);
+  const title = getText(element, ["label", "title", "name"]) || element.textContent?.trim();
 
   const description = getText(element, ["description"]);
 
@@ -75,6 +77,20 @@ function parseCourse(element, subject) {
     title: title || `${subject} ${number}`,
     description,
     creditHours,
+    detailsLoaded: false,
+  };
+}
+
+// Subject lists contain titles; the course endpoint contains full details.
+export async function fetchCourseDetails(course, year = "2026", term = "fall") {
+  const xml = await fetchXML(`catalog/${year}/${term}/${encodeURIComponent(course.subject)}/${encodeURIComponent(course.number)}`);
+  const root = xml.documentElement;
+  return {
+    ...course,
+    title: getText(root, ["label"]) || course.title,
+    description: getText(root, ["description"]),
+    creditHours: getText(root, ["creditHours", "credit-hours"]),
+    detailsLoaded: true,
   };
 }
 
@@ -82,10 +98,11 @@ function parseCourse(element, subject) {
 export async function fetchSubjectCourses(
   subject,
   year = "2026",
-  term = "fall"
+  term = "fall",
+  signal
 ) {
   const xml = await fetchXML(
-    `catalog/${year}/${term}/${subject}`
+    `catalog/${year}/${term}/${subject}`, signal
   );
 
   const courseElements = Array.from(
@@ -97,26 +114,38 @@ export async function fetchSubjectCourses(
     .filter(Boolean);
 }
 
-// Fetch courses across all configured subjects.
+// Bound concurrent requests so the complete catalog does not overwhelm the API.
 export async function fetchAllCourses(
   year = "2026",
-  term = "fall"
+  term = "fall",
+  { onSubjects, onBatch, signal } = {}
 ) {
-  const results = await Promise.allSettled(
-    SUBJECTS.map((subject) =>
-      fetchSubjectCourses(subject, year, term)
-    )
-  );
+  const subjects = await fetchSubjects(year, term, signal);
+  if (!subjects.length) throw new Error("No departments were returned by UIUC.");
+  onSubjects?.(subjects);
+  const courses = [];
+  const failedSubjects = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(8, subjects.length) }, async () => {
+    while (!signal?.aborted && next < subjects.length) {
+      const subject = subjects[next++];
+      try {
+        const batch = await fetchSubjectCourses(subject.id, year, term, signal);
+        courses.push(...batch);
+        onBatch?.(batch);
+      } catch {
+        if (!signal?.aborted) failedSubjects.push(subject.id);
+      }
+    }
+  }));
 
-  const courses = results
-    .filter((result) => result.status === "fulfilled")
-    .flatMap((result) => result.value);
-
+  if (signal?.aborted) throw new DOMException("Catalog loading cancelled", "AbortError");
   if (courses.length === 0) {
     throw new Error(
       "Could not load courses. Please try again later."
     );
   }
 
-  return courses;
+  courses.sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+  return { subjects, courses, failedSubjects };
 }
