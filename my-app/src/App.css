@@ -552,6 +552,16 @@ select {
   font-size: 14px;
 }
 
+.login-info {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  color: #B8E0C8;
+  background: #142019;
+  border: 1px solid #2F6B45;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
 .login-button {
   margin-top: 16px;
   height: 48px;
@@ -569,24 +579,47 @@ select {
   border-color: #C63A1E;
 }
 
-.demo-account {
-  margin-top: 24px;
-  padding: 16px 18px;
-  background: #17171C;
-  border: 1px solid #41434D;
-  border-radius: 12px;
+.login-button:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
 }
 
-.demo-account h2 {
-  margin: 0 0 10px;
-  font-size: 16px;
-  color: #FFFFFF;
-}
-
-.demo-account p {
-  margin: 4px 0;
+.login-links {
+  margin-top: 20px;
   color: #B8BBC5;
   font-size: 14px;
+}
+
+.login-links p {
+  margin: 10px 0 0;
+}
+
+.login-link-button {
+  padding: 0;
+  color: #FF6848;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.login-link-button:hover {
+  color: #E84A27;
+  text-decoration: underline;
+}
+
+.user-email {
+  max-width: 180px;
+  overflow: hidden;
+  color: #B8BBC5;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toast-error {
+  border-color: #A83C2A;
+  color: #FF8C7A;
 }
 
 /* PAGE HEADING */
@@ -764,12 +797,19 @@ h1 {
 }
 
 .error-message button {
+  margin-right: 8px;
+  margin-top: 8px;
   padding: 8px 12px;
   color: #FFFFFF;
   background: #E84A27;
   border: none;
   border-radius: 6px;
   cursor: pointer;
+}
+
+.error-message .logout-button {
+  background: transparent;
+  border: 1px solid #555966;
 }
 
 /* RESPONSIVE DESIGN */

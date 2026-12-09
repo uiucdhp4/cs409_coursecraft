@@ -1,45 +1,67 @@
-// Temp auth prototype
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut,
+} from "firebase/auth";
+import { auth } from "./firebase";
 
-import credentialsText from "./credentials.txt?raw";
+const AUTH_ERROR_MESSAGES = {
+  "auth/email-already-in-use": "An account with this email already exists.",
+  "auth/invalid-email": "Please enter a valid email address.",
+  "auth/invalid-credential": "Incorrect email or password.",
+  "auth/wrong-password": "Incorrect email or password.",
+  "auth/user-not-found": "Incorrect email or password.",
+  "auth/user-disabled": "This account has been disabled.",
+  "auth/weak-password": "Password must be at least 6 characters.",
+  "auth/missing-password": "Please enter a password.",
+  "auth/too-many-requests": "Too many attempts. Please try again later.",
+  "auth/network-request-failed": "Network error. Check your connection and try again.",
+  "auth/missing-email": "Please enter an email address.",
+};
 
-const AUTH_SESSION_KEY = "coursecraft_prototype_logged_in";
-
-function parseCredentials(text) {
-  const credentials = {};
-
-  text.split("\n").forEach((line) => {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) return;
-
-    const separatorIndex = trimmed.indexOf("=");
-    if (separatorIndex === -1) return;
-
-    const key = trimmed.slice(0, separatorIndex).trim();
-    const value = trimmed.slice(separatorIndex + 1).trim();
-    credentials[key] = value;
-  });
-
-  return credentials;
+export function getAuthErrorMessage(error) {
+  if (!error) return "Something went wrong. Please try again.";
+  return (
+    AUTH_ERROR_MESSAGES[error.code] ||
+    error.message ||
+    "Something went wrong. Please try again."
+  );
 }
 
-const VALID_CREDENTIALS = parseCredentials(credentialsText);
-
-export function isLoggedIn() {
-  return sessionStorage.getItem(AUTH_SESSION_KEY) === "true";
+export function subscribeToAuthChanges(callback) {
+  return onAuthStateChanged(auth, callback);
 }
 
-export function login(username, password) {
-  const isValid =
-    username === VALID_CREDENTIALS.username &&
-    password === VALID_CREDENTIALS.password;
-
-  if (isValid) {
-    sessionStorage.setItem(AUTH_SESSION_KEY, "true");
-  }
-
-  return isValid;
+export async function registerWithEmail(email, password) {
+  const credential = await createUserWithEmailAndPassword(
+    auth,
+    email.trim(),
+    password
+  );
+  return credential.user;
 }
 
-export function logout() {
-  sessionStorage.removeItem(AUTH_SESSION_KEY);
+export async function loginWithEmail(email, password) {
+  const credential = await signInWithEmailAndPassword(
+    auth,
+    email.trim(),
+    password
+  );
+  return credential.user;
+}
+
+export async function logout() {
+  await signOut(auth);
+}
+
+export async function resetPassword(email) {
+  await sendPasswordResetEmail(auth, email.trim());
+}
+
+export async function getIdToken(forceRefresh = false) {
+  const user = auth.currentUser;
+  if (!user) return null;
+  return user.getIdToken(forceRefresh);
 }

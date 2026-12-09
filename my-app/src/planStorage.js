@@ -1,32 +1,60 @@
 import { getEmptyPlan } from "./data";
 
-const PLAN_STORAGE_KEY = "coursecraft_academic_plan";
+function isValidCourse(course) {
+  return (
+    course &&
+    typeof course === "object" &&
+    typeof course.id === "string" &&
+    typeof course.code === "string" &&
+    typeof course.title === "string"
+  );
+}
 
-function isValidPlan(plan) {
+export function isValidPlan(plan) {
   return (
     plan &&
     typeof plan === "object" &&
     Array.isArray(plan.semesters) &&
-    plan.semesters.length === 8
+    plan.semesters.length === 8 &&
+    plan.semesters.every(
+      (semester) =>
+        semester &&
+        typeof semester.id === "string" &&
+        typeof semester.academicYear === "string" &&
+        typeof semester.term === "string" &&
+        Array.isArray(semester.courses) &&
+        semester.courses.every(isValidCourse)
+    )
   );
 }
 
-export function loadPlan() {
-  try {
-    const raw = localStorage.getItem(PLAN_STORAGE_KEY);
-    if (!raw) return getEmptyPlan();
+export function normalizePlan(plan) {
+  if (!isValidPlan(plan)) return getEmptyPlan();
 
-    const parsed = JSON.parse(raw);
-    if (!isValidPlan(parsed)) return getEmptyPlan();
-
-    return parsed;
-  } catch {
-    return getEmptyPlan();
-  }
-}
-
-export function savePlan(plan) {
-  localStorage.setItem(PLAN_STORAGE_KEY, JSON.stringify(plan));
+  const empty = getEmptyPlan();
+  return {
+    id: typeof plan.id === "string" ? plan.id : empty.id,
+    name:
+      typeof plan.name === "string" && plan.name.trim()
+        ? plan.name.trim()
+        : empty.name,
+    semesters: plan.semesters.map((semester, index) => ({
+      id: semester.id || empty.semesters[index].id,
+      academicYear:
+        semester.academicYear || empty.semesters[index].academicYear,
+      term: semester.term || empty.semesters[index].term,
+      courses: semester.courses.map((course) => ({
+        id: course.id,
+        code: course.code,
+        title: course.title,
+        creditHours:
+          typeof course.creditHours === "string" ||
+          typeof course.creditHours === "number"
+            ? String(course.creditHours)
+            : "",
+      })),
+    })),
+  };
 }
 
 export function toPlanCourse(course) {
