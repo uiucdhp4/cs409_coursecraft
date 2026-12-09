@@ -159,7 +159,8 @@ function CourseExplorer({ onOpenAddToPlan, targetSemesterLabel }) {
       const matchesSearch =
         !query ||
         course.code.toLowerCase().includes(query) ||
-        course.title.toLowerCase().includes(query);
+        course.title.toLowerCase().includes(query) ||
+        course.description.toLowerCase().includes(query);
 
       return matchesSubject && matchesSearch;
     });
@@ -186,7 +187,7 @@ function CourseExplorer({ onOpenAddToPlan, targetSemesterLabel }) {
       <section className="search-section">
         <input
           type="text"
-          placeholder="Search by course code or title..."
+          placeholder="Search by course code, title, or description..."
           value={search}
           onChange={(event) => {
             setSearch(event.target.value);

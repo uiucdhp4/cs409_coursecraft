@@ -7,10 +7,10 @@ export async function fetchSubjects(year = "2026", term = "fall", signal) {
     .filter((subject) => subject.id);
 }
 
-async function fetchXML(path, signal) {
+async function fetchXML(path, signal, query = "") {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      return await fetchXMLOnce(path, signal);
+      return await fetchXMLOnce(path, signal, query);
     } catch (error) {
       if (signal?.aborted || attempt === 1) throw error;
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -18,11 +18,11 @@ async function fetchXML(path, signal) {
   }
 }
 
-async function fetchXMLOnce(path, signal) {
-  const timeout = AbortSignal.timeout(15000);
-  const response = await fetch(`${API_BASE}/${path}.xml`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+async function fetchXMLOnce(path, signal, query) {
+  const timeout = AbortSignal.timeout(120000);
+  const response = await fetch(`${API_BASE}/${path}.xml${query}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
 
-  if (!response.ok) {
+  if (response.status !== 200 || !response.headers.get("content-type")?.includes("xml")) {
     throw new Error(`Course API error: ${response.status}`);
   }
 
@@ -52,9 +52,10 @@ function getText(element, selectors) {
 }
 
 function parseCourse(element, subject) {
-  const number =
+  const rawNumber =
     element.getAttribute("id") ||
     getText(element, ["courseNumber", "number"]);
+  const number = rawNumber?.replace(new RegExp(`^${subject}\\s+`, "i"), "");
 
   const title = getText(element, ["label", "title", "name"]) || element.textContent?.trim();
 
@@ -77,7 +78,7 @@ function parseCourse(element, subject) {
     title: title || `${subject} ${number}`,
     description,
     creditHours,
-    detailsLoaded: false,
+    detailsLoaded: element.localName === "cascadingCourse",
   };
 }
 
@@ -149,13 +150,14 @@ export async function fetchSubjectCourses(
   signal
 ) {
   const xml = await fetchXML(
-    `catalog/${year}/${term}/${subject}`, signal
+    `catalog/${year}/${term}/${subject}`, signal, "?mode=cascade"
   );
 
   const courseElements = Array.from(
-    xml.getElementsByTagName("course")
+    xml.getElementsByTagName("cascadingCourse")
   );
 
+  if (!xml.querySelector("cascadingCourses")) throw new Error(`No course data for ${subject}.`);
   return courseElements
     .map((element) => parseCourse(element, subject))
     .filter(Boolean);
@@ -173,7 +175,7 @@ export async function fetchAllCourses(
   const courses = [];
   const failedSubjects = [];
   let next = 0;
-  await Promise.all(Array.from({ length: Math.min(8, subjects.length) }, async () => {
+  await Promise.all(Array.from({ length: Math.min(4, subjects.length) }, async () => {
     while (!signal?.aborted && next < subjects.length) {
       const subject = subjects[next++];
       try {
