@@ -1,10 +1,10 @@
-import admin from "firebase-admin";
 
-let initialized = false;
+import { initializeApp, cert, getApps } from "firebase-admin/app";
+import { getAuth as getFirebaseAuth } from "firebase-admin/auth";
 
 export function initializeFirebaseAdmin() {
-  if (initialized) {
-    return admin;
+  if (getApps().length > 0) {
+    return getApps()[0];
   }
 
   const projectId = process.env.FIREBASE_PROJECT_ID;
@@ -17,19 +17,16 @@ export function initializeFirebaseAdmin() {
     );
   }
 
-  admin.initializeApp({
-    credential: admin.credential.cert({
+  return initializeApp({
+    credential: cert({
       projectId,
       clientEmail,
       privateKey,
     }),
   });
-
-  initialized = true;
-  return admin;
 }
 
 export function getAuth() {
   initializeFirebaseAdmin();
-  return admin.auth();
+  return getFirebaseAuth();
 }
