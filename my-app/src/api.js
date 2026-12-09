@@ -1,16 +1,16 @@
 
 const API_BASE = "/api/course-explorer";
-export async function fetchSubjects(year = "2026", term = "fall", signal) {
-  const xml = await fetchXML(`catalog/${year}/${term}`, signal);
+export async function fetchSubjects(year = "2026", term = "fall", signal, onStale) {
+  const xml = await fetchXML(`catalog/${year}/${term}`, signal, "", onStale);
   return Array.from(xml.querySelectorAll("subjects > subject"))
     .map((element) => ({ id: element.getAttribute("id"), name: element.textContent.trim() }))
     .filter((subject) => subject.id);
 }
 
-async function fetchXML(path, signal, query = "") {
+async function fetchXML(path, signal, query = "", onStale) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      return await fetchXMLOnce(path, signal, query);
+      return await fetchXMLOnce(path, signal, query, onStale);
     } catch (error) {
       if (signal?.aborted || attempt === 1) throw error;
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -18,13 +18,20 @@ async function fetchXML(path, signal, query = "") {
   }
 }
 
-async function fetchXMLOnce(path, signal, query) {
+async function fetchXMLOnce(path, signal, query, onStale) {
   const timeout = AbortSignal.timeout(120000);
   const response = await fetch(`${API_BASE}/${path}.xml${query}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
 
   if (response.status !== 200 || !response.headers.get("content-type")?.includes("xml")) {
-    throw new Error(`Course API error: ${response.status}`);
+    let message = "Course information is temporarily unavailable. Please try again shortly.";
+    if (response.headers.get("content-type")?.includes("application/json")) {
+      const data = await response.json().catch(() => null);
+      if (typeof data?.error === "string") message = data.error;
+    }
+    throw new Error(message);
   }
+
+  if (response.headers.get("X-Course-Data-Stale") === "true") onStale?.(response.headers.get("X-Course-Data-Fetched-At"));
 
   const xmlText = await response.text();
   const xml = new DOMParser().parseFromString(
@@ -147,10 +154,11 @@ export async function fetchSubjectCourses(
   subject,
   year = "2026",
   term = "fall",
-  signal
+  signal,
+  onStale
 ) {
   const xml = await fetchXML(
-    `catalog/${year}/${term}/${subject}`, signal, "?mode=cascade"
+    `catalog/${year}/${term}/${subject}`, signal, "?mode=cascade", onStale
   );
 
   const courseElements = Array.from(
@@ -167,9 +175,9 @@ export async function fetchSubjectCourses(
 export async function fetchAllCourses(
   year = "2026",
   term = "fall",
-  { onSubjects, onBatch, signal } = {}
+  { onSubjects, onBatch, onStale, signal } = {}
 ) {
-  const subjects = await fetchSubjects(year, term, signal);
+  const subjects = await fetchSubjects(year, term, signal, onStale);
   if (!subjects.length) throw new Error("No departments were returned by UIUC.");
   onSubjects?.(subjects);
   const courses = [];
@@ -179,7 +187,7 @@ export async function fetchAllCourses(
     while (!signal?.aborted && next < subjects.length) {
       const subject = subjects[next++];
       try {
-        const batch = await fetchSubjectCourses(subject.id, year, term, signal);
+        const batch = await fetchSubjectCourses(subject.id, year, term, signal, onStale);
         courses.push(...batch);
         onBatch?.(batch);
       } catch {

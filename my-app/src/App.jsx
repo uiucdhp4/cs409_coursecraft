@@ -88,6 +88,7 @@ function CourseExplorer({
   const [courses, setCourses] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [failedSubjects, setFailedSubjects] = useState([]);
+  const [staleCatalog, setStaleCatalog] = useState(false);
   const [visibleCount, setVisibleCount] = useState(60);
   const [search, setSearch] = useState("");
   const [subject, setSubject] = useState("ALL");
@@ -146,6 +147,7 @@ function CourseExplorer({
 
         const data = await fetchAllCourses("2026", "fall", {
           signal: controller.signal,
+          onStale: () => { if (active) setStaleCatalog(true); },
           onSubjects: (items) => {
             if (active) setSubjects(items);
           },
@@ -246,6 +248,7 @@ function CourseExplorer({
         </select>
       </section>
 
+      {staleCatalog && <p className="status-message">Some course information is from a saved catalog and may not reflect recent updates.</p>}
       {failedSubjects.length > 0 && (
         <p className="error-message">
           Some departments could not be loaded: {failedSubjects.join(", ")}.

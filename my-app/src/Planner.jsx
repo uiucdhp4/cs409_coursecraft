@@ -1,6 +1,7 @@
 import { ACADEMIC_YEARS, semesterLabel } from "./data";
 import PlanManager from "./PlanManager";
 import { formatCreditSummary, summarizeCredits } from "./planStats";
+import PlanFeedback from "./PlanFeedback";
 
 function Planner({
   plan,
@@ -42,6 +43,7 @@ function Planner({
         onDeletePlan={onDeletePlan}
         onComparePlans={onComparePlans}
       />
+      <PlanFeedback key={activePlanId} plan={plan} planBusy={planBusy} />
 
       <div className="planner-years">
         {ACADEMIC_YEARS.map((yearLabel) => {

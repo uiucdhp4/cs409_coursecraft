@@ -110,3 +110,10 @@ export async function saveCurrentPlan(plan) {
     }),
   });
 }
+
+export async function getPlanFeedback(plan) {
+  return apiRequest("/api/plan-feedback", {
+    method: "POST",
+    body: JSON.stringify({ plan: { semesters: plan.semesters } }),
+  });
+}
