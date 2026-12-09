@@ -1,3 +1,5 @@
 module.exports = function (app, router) {
-    console.log("test123");
+    router.get("/plans/current", "../backend/saveUserPlan");
+    router.put("/plans/current", "../backend/getUserPlan");
+    app.use("/api", router);
 };
